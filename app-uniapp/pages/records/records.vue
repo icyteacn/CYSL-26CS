@@ -13,7 +13,8 @@
           <text class="tag r-tag">{{ r.type || r.label || '活动' }}</text>
         </view>
         <text class="r-meta">{{ dateText(r.date) }}<text v-if="r.location"> · {{ r.location }}</text><text v-if="r.attendees"> · {{ r.attendees }}人</text></text>
-        <text class="r-sum" v-if="r.summary">{{ r.summary }}</text>
+        <text class="r-sum" :class="{ open: openMap[i] }" v-if="r.summary" @click="toggle(i)">{{ r.summary }}</text>
+        <text class="r-more" v-if="r.summary" @click="toggle(i)">{{ openMap[i] ? '收起' : '展开全文' }}</text>
         <view class="r-flags">
           <text class="tag f" v-if="r.signin || r.hasSignIn">签到</text>
           <text class="tag f" v-if="r.minutes || r.hasMinutes">纪要</text>
@@ -31,6 +32,8 @@ import { onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 import { fetchAll, recordsList, dateText } from '../../utils/api.js';
 
 const type = ref('全部');
+const openMap = ref({});
+const toggle = (i) => { openMap.value[i] = !openMap.value[i]; };
 const types = ['全部', '支部团员大会', '支部委员会', '团小组会', '团课', '主题团日', '志愿活动', '立项活动', '其他'];
 const list = computed(() => {
   const rs = recordsList();
@@ -54,7 +57,9 @@ onPullDownRefresh(async () => { await fetchAll(true); uni.stopPullDownRefresh();
 .r-title { font-size: 28rpx; font-weight: 500; flex: 1; }
 .r-tag { background: #fdecea; color: #c62828; flex-shrink: 0; }
 .r-meta { display: block; font-size: 22rpx; color: #8a8f99; margin-top: 6rpx; }
-.r-sum { display: block; font-size: 24rpx; color: #5a5f66; margin-top: 8rpx; }
+.r-sum { display: block; font-size: 24rpx; color: #5a5f66; margin-top: 8rpx; white-space: pre-wrap; max-height: 240rpx; overflow: hidden; }
+.r-sum.open { max-height: none; }
+.r-more { display: inline-block; font-size: 22rpx; color: #c62828; margin-top: 6rpx; }
 .r-flags { margin-top: 8rpx; display: flex; gap: 10rpx; }
 .f { background: #e8f5e9; color: #2e7d32; }
 </style>
