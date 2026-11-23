@@ -14,7 +14,7 @@
         </view>
         <text class="r-meta">{{ dateText(r.date) }}<text v-if="r.location"> · {{ r.location }}</text><text v-if="r.attendees"> · {{ r.attendees }}人</text></text>
         <text class="r-sum" :class="{ open: openMap[i] }" v-if="r.summary" @click="toggle(i)">{{ r.summary }}</text>
-        <text class="r-more" v-if="r.summary" @click="toggle(i)">{{ openMap[i] ? '收起' : '展开全文' }}</text>
+        <text class="r-more" v-if="r.summary" @click="toggle(i)">{{ openMap[i] ? '收起 ▴' : '展开全文 ▾' }}</text>
         <view class="r-flags">
           <text class="tag f" v-if="r.signin || r.hasSignIn">签到</text>
           <text class="tag f" v-if="r.minutes || r.hasMinutes">纪要</text>
@@ -51,15 +51,15 @@ onPullDownRefresh(async () => { await fetchAll(true); uni.stopPullDownRefresh();
 .filter { display: flex; flex-wrap: wrap; padding: 20rpx 24rpx 0; gap: 14rpx; }
 .chip { font-size: 24rpx; background: #fff; color: #5a5f66; border-radius: 999rpx; padding: 10rpx 24rpx; }
 .chip.on { background: #c62828; color: #fff; }
-.rec { padding: 18rpx 0; border-top: 1rpx solid #f0f1f5; }
+.rec { padding: 22rpx 24rpx; border-top: none; background: #fff; border-radius: 16rpx; margin-bottom: 16rpx; box-shadow: 0 2rpx 10rpx rgba(31, 35, 41, .05); }
 .rec:first-child { border-top: none; }
 .r-head { display: flex; align-items: center; justify-content: space-between; }
-.r-title { font-size: 28rpx; font-weight: 500; flex: 1; }
-.r-tag { background: #fdecea; color: #c62828; flex-shrink: 0; }
-.r-meta { display: block; font-size: 22rpx; color: #8a8f99; margin-top: 6rpx; }
-.r-sum { display: block; font-size: 24rpx; color: #5a5f66; margin-top: 8rpx; white-space: pre-wrap; max-height: 240rpx; overflow: hidden; }
+.r-title { font-size: 30rpx; font-weight: 600; line-height: 1.45; flex: 1; padding-right: 12rpx; }
+.r-tag { background: #fdecea; color: #c62828; flex-shrink: 0; border-radius: 999rpx; padding: 4rpx 14rpx; font-size: 20rpx; }
+.r-meta { display: block; font-size: 22rpx; color: #8a8f99; margin-top: 8rpx; }
+.r-sum { display: block; font-size: 25rpx; color: #4a4f57; margin-top: 12rpx; line-height: 1.75; white-space: pre-wrap; max-height: 18rem; overflow: hidden; }
 .r-sum.open { max-height: none; }
-.r-more { display: inline-block; font-size: 22rpx; color: #c62828; margin-top: 6rpx; }
-.r-flags { margin-top: 8rpx; display: flex; gap: 10rpx; }
+.r-more { display: block; text-align: right; font-size: 22rpx; color: #c62828; margin-top: 8rpx; }
+.r-flags { margin-top: 12rpx; display: flex; gap: 10rpx; }
 .f { background: #e8f5e9; color: #2e7d32; }
 </style>
