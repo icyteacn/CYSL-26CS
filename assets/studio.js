@@ -35,7 +35,7 @@ function pgWorkbench(){const s=st(),rows=specRows(),pg=$('#pg');
     icon:r.lvl==='bad'?'🚨':'⏰',t:r.t,sub:r.sub,go:r.go,act:'处理'}));
   if(s.next){const d=Math.ceil((day0(s.next.date)-today())/864e5);
     todos.unshift({pri:'high',icon:'🗓',t:`${d===0?'今天':d+'天后'}有活动：「${s.next.title}」`,
-      sub:`${fmtYMD(s.next.date)} · ${s.next.location||''} · 建议提前发通知+备好签到`,go:'#/record/'+s.next.id,act:'查看'});}
+      sub:`${fmtYMD(s.next.date)} · ${s.next.location||''} · 建议提前发通知+备好签到`,go:s.next.feed?('#/frecord/'+s.next.fid):('#/record/'+s.next.id),act:'查看'});}
   const y=new Date().getFullYear(),volY=mergedVols().filter(v=>new Date(v.date).getFullYear()===y);
   if(volY.length<3)todos.push({pri:'low',icon:'♥',t:'志愿时长记录偏少',
     sub:`本年度仅 ${volY.length} 条 · 及时登记迎检有据`,go:'#/volunteer',act:'去登记'});
@@ -118,8 +118,8 @@ window.lmView=t=>{const k=studyAll().find(x=>x.t===t);if(!k)return;
    ============================================================ */
 function pgImpact(){const s=st(),rows=specRows(),pg=$('#pg');
   const rec=realRecords(),vol=mergedVols(),study=studyAll();
-  const photoAll=rec.reduce((n,r)=>n+(r.photos||0),0);
-  const urlPhotos=rec.reduce((n,r)=>n+((r.photoUrls||[]).length),0);
+  const photoAll=DB.records.reduce((n,r)=>n+(r.photos||0),0);
+  const urlPhotos=feedRows().reduce((n,r)=>n+((r.photoUrls||[]).length),0);
   const ev=[
     {done:rows.filter(r=>r.pct>=100).length>=6,t:'「三会两制一课」制度留痕台账',
      sub:`${rows.filter(r=>r.pct>=100).length}/${rows.length} 项达标 · ${s.recCnt} 场活动全部可溯`,where:'#/records'},
@@ -201,7 +201,7 @@ function pgMore(){const pg=$('#pg');
    ['calendar','📅','支部日历','月度视图'],['members','👥','成员名册','构成与工时'],
    ['meet','📝','会议助手','通知纪要一键生成'],['ops','⚙️','数据运维','迎检打包·合并·预测'],['official','📣','官方公示','公示与发布'],['system','⚙','体系建设','年报·荣誉·设置'],
    ['showcase','✦','名片展示','投屏汇报模式'],['checkin','📱','扫码签到','活动签到入口']];
-  pg.innerHTML=`<div class="page-h"><h2>全部功能</h2><span class="hint">十个模块 · 点击直达</span></div>
+  pg.innerHTML=`<div class="page-h"><h2>全部功能</h2><span class="hint">全部模块 · 点击直达</span></div>
   <div class="more-grid">${tiles.map(([k,i,n,d])=>`<a class="more-tile" href="#/${k}">
     <span class="i">${i}</span><b>${n}</b><span>${d}</span></a>`).join('')}</div>
   <div class="card" style="margin-top:14px"><h3><span class="dot"></span>关于本系统</h3>
@@ -247,11 +247,11 @@ function meetNotice(){const t=mtType();let s='【会议通知】\n兹定于 '+mt
 window.meetOut=kind=>{const txt=kind==='notice'?meetNotice():kind==='zhtj'?meetZhtj():meetMinutes();
  document.getElementById('mt_out').textContent=txt;
  navigator.clipboard&&navigator.clipboard.writeText(txt).then(()=>toast('已复制，可直接粘贴')).catch(()=>{})};
-function pgMeet(){const pg=$('#pg');const today=new Date().toISOString().slice(0,10);
+function pgMeet(){const pg=$('#pg');const todayStr=fmt(Date.now());
  pg.innerHTML=`<div class="page-h"><h2>会议助手</h2><span class="hint">模板自选 · 通知/纪要/智慧团建录入一键生成</span></div>
  <div class="card"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">
  <label style="font-size:12px;color:var(--mut)">类型<select id="mt_type" class="inp" style="width:100%">${MEET_TYPES.map((t,i)=>`<option value="${i}">${t[0]}</option>`).join('')}</select></label>
- <label style="font-size:12px;color:var(--mut)">日期<input id="mt_date" type="date" class="inp" value="${today}" style="width:100%"></label>
+ <label style="font-size:12px;color:var(--mut)">日期<input id="mt_date" type="date" class="inp" value="${todayStr}" style="width:100%"></label>
  <label style="font-size:12px;color:var(--mut)">地点<input id="mt_loc" class="inp" placeholder="教学楼/线上" style="width:100%"></label>
  <label style="font-size:12px;color:var(--mut)">主持人<input id="mt_host" class="inp" placeholder="党员80" style="width:100%"></label>
  <label style="font-size:12px;color:var(--mut)">应到<input id="mt_expect" type="number" class="inp" placeholder="20" style="width:100%"></label>
@@ -273,7 +273,7 @@ routes.impact=pgImpact;routes.more=pgMore;routes.meet=pgMeet;
 
 /* ---------- 数据运维：迎检打包 / 台账合并 / 节奏预测 ---------- */
 window.dl=(name,txt,mime)=>{const b=new Blob([txt],{type:mime||'text/plain;charset=utf-8'});
- const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),3000)};
 
 window.exportAudit=()=>{const yr=new Date().getFullYear();
@@ -281,9 +281,9 @@ window.exportAudit=()=>{const yr=new Date().getFullYear();
   .sort((a,b)=>a.date<b.date?-1:1);
  let s='# '+BRANCH+' '+yr+'年度团支部工作台账（迎检材料）\n\n> 导出时间：'+new Date().toLocaleString('zh-CN')+' · 共 '+rec.length+' 条\n\n';
  rec.forEach((r,i)=>{const tp=r.types?r.types.join('+'):(r.category||r.type||'');
-  s+='## '+(i+1)+'. '+(r.title||'')+'\n- 类别：'+tp+'\n- 时间：'+r.date+(r.location?'\n- 地点：'+r.location:'')
+  s+='## '+(i+1)+'. '+(r.title||'')+'\n- 类别：'+tp+'\n- 时间：'+fmtYMD(r.date)+(r.location?'\n- 地点：'+r.location:'')
    +(r.host?'\n- 主持：'+r.host:'')+(r.attendees!=null?'\n- 参加人数：'+r.attendees+' 人':'')
-   +'\n- 三件套：签到'+(r.signin?'✓':'✗')+' 纪要'+(r.minutes?'✓':'✗')+' 照片'+(r.archived?'✓':'✗')
+   +'\n- 三件套：签到'+(r.signin?'✓':'✗')+' 纪要'+(r.minutes?'✓':'✗')+' 归档'+(r.archived?'✓':'✗')+' 照片'+(((r.photos||0)||((r.photoUrls||[]).length))?'✓':'✗')
    +'\n\n'+(r.summary||'（无纪要）')+'\n\n---\n\n'});
  dl('支部台账_迎检包_'+yr+'.md',s,'text/markdown;charset=utf-8');
  toast('迎检台账已导出 '+rec.length+' 条')};
@@ -295,12 +295,15 @@ window.importDB=()=>{const inp=document.createElement('input');inp.type='file';i
  inp.onchange=()=>{const f=inp.files[0];if(!f)return;const rd=new FileReader();
   rd.onload=()=>{try{const d=JSON.parse(rd.result);
    const recs=d.records||(Array.isArray(d)?d:null);if(!recs){toast('文件中没有 records');return}
-   const key=r=>(r.title||'')+'|'+(r.date||'');
+   const dayOf=x=>{const t=typeof x==='number'?x:Date.parse(String(x||'').replace(/\./g,'-'));return isNaN(t)?String(x||''):new Date(t).toDateString()};
+   const key=r=>(r.title||'')+'|'+dayOf(r.date);
    const have=new Set(DB.records.map(key));let add=0;
-   recs.forEach(r=>{if(!have.has(key(r))){r.id=r.id||nextId(DB.records);DB.records.push(r);add++}});
-   if(d.volunteers){const vkey=v=>(v.member||v.memberName||'')+'|'+(v.activity||'')+'|'+(v.date||'');
-    const vh=new Set((DB.volunteers||[]).map(vkey));DB.volunteers=DB.volunteers||[];
-    d.volunteers.forEach(v=>{if(!vh.has(vkey(v))){v.id=v.id||nextId(DB.volunteers);DB.volunteers.push(v);add++}})}
+   recs.forEach(r=>{if(!r||typeof r!=='object')return;const k=key(r);if(have.has(k))return;have.add(k);
+    if(!r.id||DB.records.some(x=>x.id==r.id))r.id=nextId(DB.records);DB.records.push(r);add++});
+   if(d.volunteers){const vkey=v=>(v.member||v.memberName||v.name||'')+'|'+(v.activity||v.title||'')+'|'+dayOf(v.date);
+    DB.volunteers=DB.volunteers||[];const vh=new Set(DB.volunteers.map(vkey));
+    d.volunteers.forEach(v=>{if(!v||typeof v!=='object')return;const k=vkey(v);if(vh.has(k))return;vh.add(k);
+     if(!v.id||DB.volunteers.some(x=>x.id==v.id))v.id=nextId(DB.volunteers);DB.volunteers.push(v);add++})}
    save();toast('合并完成：新增 '+add+' 条（按 标题+日期 去重）');nav()}
    catch(e){toast('解析失败：'+e.message)}};rd.readAsText(f)};inp.click()};
 

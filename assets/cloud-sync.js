@@ -27,6 +27,14 @@ const Cloud = (() => {
   const INBOX_NEW = `https://github.com/${REPO}/new/${BRANCH}/${INBOX_DIR}`;
   const token = () => localStorage.getItem('cysl_ghtoken') || '';
   const headers = t => ({ Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json' });
+  /* 带超时的 fetch：避免 CDN/网络挂起时同步流程无限等待 */
+  async function fetchT(url, opts, ms) {
+    if (typeof AbortController === 'undefined') return fetch(url, opts);
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), ms || 8000);
+    try { return await fetch(url, Object.assign({ signal: ctl.signal }, opts || {})); }
+    finally { clearTimeout(tm); }
+  }
 
   /* canonical 推送载荷：DB 本体 + 元信息（不污染本地存储结构） */
   function payload() {
@@ -38,7 +46,7 @@ const Cloud = (() => {
   async function fetchRemote() {
     for (const u of READ_URLS) {
       try {
-        const r = await fetch(u + '?t=' + Date.now());
+        const r = await fetchT(u + '?t=' + Date.now(), null, 8000);
         if (r.ok) return await r.json();
       } catch (e) { /* 下一个源 */ }
     }
@@ -48,11 +56,13 @@ const Cloud = (() => {
   /* 业务键去重合并：远端有而本地没有的补进来，返回新增条数 */
   function mergeRemote(remote) {
     if (!remote || typeof remote !== 'object') return 0;
+    ['records', 'volunteers', 'members', 'projects', 'honors'].forEach(k => { if (!Array.isArray(DB[k])) DB[k] = []; });
     let add = 0;
     const into = (arr, key, src) => {
       if (!Array.isArray(src)) return;
       const have = new Set(arr.map(key));
       src.forEach(item => {
+        if (!item || typeof item !== 'object') return;
         if (!have.has(key(item))) { item.id = item.id || nextId(arr); arr.push(item); add++; }
       });
     };
@@ -87,21 +97,24 @@ const Cloud = (() => {
       return;
     }
     try {
+      // 推送前先并入远端新增，避免整体覆盖掉其他设备刚提交的数据
+      const remote = await fetchRemote();
+      if (remote && mergeRemote(remote) > 0) { save(); if (typeof nav === 'function') nav(); }
       let sha;
-      const cur = await fetch(API_URL, { headers: headers(t) });
+      const cur = await fetchT(API_URL, { headers: headers(t) }, 12000);
       if (cur.ok) sha = (await cur.json()).sha;
       const body = { message: 'sync: state via web', branch: BRANCH, content: btoa(unescape(encodeURIComponent(payload()))) };
       if (sha) body.sha = sha;
-      const r = await fetch(API_URL, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, headers(t)), body: JSON.stringify(body) });
+      const r = await fetchT(API_URL, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, headers(t)), body: JSON.stringify(body) }, 20000);
       if (r.ok) { toast('已推送到云端 ✓'); return; }
       const j = await r.json().catch(() => ({}));
       toast('推送失败：' + (j.message || ('HTTP ' + r.status)) + '（检查 token 权限）');
-    } catch (e) { toast('推送失败：' + e.message); }
+    } catch (e) { toast('推送失败：' + (e.name === 'AbortError' ? '请求超时' : e.message)); }
   }
 
   /* ---------- 成员端：提交变更申请到 data/inbox/ ---------- */
   async function submit() {
-    const name = 'sub-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.json';
+    const name = 'sub-' + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '') + '-' + Math.floor(Math.random() * 1e4) + '.json';
     modal(`<h3>📮 提交云端申请</h3>
       <div style="font-size:12.5px;color:var(--mut);line-height:1.7">
       把你的本地数据提交为一条「变更申请」<code>${INBOX_DIR}/${name}</code>。<br>
@@ -124,19 +137,22 @@ const Cloud = (() => {
     if (!t) { toast('审核需要先在「云端设置」配置写 token'); return; }
     toast('正在获取待审申请…');
     try {
-      const r = await fetch(INBOX_API, { headers: headers(t) });
+      const r = await fetchT(INBOX_API, { headers: headers(t) }, 12000);
       if (!r.ok) { toast('无法列出 inbox：' + r.status); return; }
       const files = (await r.json()).filter(f => f.name.endsWith('.json'));
       if (!files.length) { toast('没有待审申请'); return; }
       let add = 0, done = 0, fail = 0;
       for (const f of files) {
         try {
-          const raw = await (await fetch(f.download_url)).json();
+          const rawRes = f.download_url
+            ? await fetchT(f.download_url, null, 12000)
+            : await fetchT(f.url, { headers: Object.assign({ Accept: 'application/vnd.github.raw+json' }, headers(t)) }, 12000);
+          const raw = await rawRes.json();
           add += mergeRemote(raw);
-          const del = await fetch(f.url, {
+          const del = await fetchT(f.url, {
             method: 'DELETE', headers: Object.assign({ 'Content-Type': 'application/json' }, headers(t)),
             body: JSON.stringify({ message: '审核合并 ' + f.name, sha: f.sha, branch: BRANCH }),
-          });
+          }, 15000);
           del.ok ? done++ : fail++;
         } catch (e) { fail++; }
       }
@@ -144,11 +160,11 @@ const Cloud = (() => {
       // 把合并后的本地库推回正式库
       let pushed = false;
       try {
-        let sha; const cur = await fetch(API_URL, { headers: headers(t) });
+        let sha; const cur = await fetchT(API_URL, { headers: headers(t) }, 12000);
         if (cur.ok) sha = (await cur.json()).sha;
         const body = { message: 'sync: merge inbox reviews', branch: BRANCH, content: btoa(unescape(encodeURIComponent(payload()))) };
         if (sha) body.sha = sha;
-        pushed = (await fetch(API_URL, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, headers(t)), body: JSON.stringify(body) })).ok;
+        pushed = (await fetchT(API_URL, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, headers(t)), body: JSON.stringify(body) }, 20000)).ok;
       } catch (e) {}
       if (typeof nav === 'function') nav();
       toast(`已审 ${done} 份（并入 ${add} 条）${fail ? '，失败 ' + fail : ''}${pushed ? '，已同步云端' : '，云端推送失败请手动推送'}`);

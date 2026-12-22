@@ -18,13 +18,14 @@
 - **官方公告**：`data/feed.json` 隐藏数据端点——更新该文件即可向所有 App/网页端推送通知与日程（免发版）
 - **出片展示屏** `✦`：全屏深红金主题，自动轮播 + 实时时钟 + 滚动标语，支部大会/迎检投屏或全员手机对镜头
 - **签到路由**：`#/checkin?e=<记录ID>`，与 App 生成的二维码配套
+- **隐藏工作台入口** `/assets/`（`assets/index.html`）：工作推进台、学习地图、立项成果中心、会议助手、数据运维、全部功能索引；不占主导航，供支委/评审按需打开
 
 ## 安全与隐私
 
 | 机制 | 说明 |
 |---|---|
 | 数据本地化 | 全部数据存浏览器 `localStorage`，无任何服务器上传 |
-| 占位姓名 | 初始为「团员01…26 / 青年01…08」，不含真实个人信息 |
+| 占位姓名 | 初始为「团员50…85 / 党员xx / 群众xx」等“政治面貌+学号尾号”占位，不含真实个人信息 |
 | 三级身份 | 支委（可编辑，需口令）· 团员（查看+签到）· 群众/访客（只读） |
 | 口令锁 | SHA-256 校验，初始口令由支委内部掌握，可在「体系」页修改 |
 | 脱敏模式 | 一键开启后全站姓名显示为 `X**`，公开演示前建议开启 |
@@ -58,3 +59,18 @@
 
 `backend-options/`（如仓内有此目录）预置 GitHub仓内文件 / CF Workers+KV / LeanCloud / PocketBase 四套方案，
 含可部署代码与价格/配置文档，**全部默认关闭**——现有纯前端 + GitHub 仓 JSON 模式不受影响。
+
+## 目录结构与维护（2026-12）
+
+| 路径 | 说明 |
+| --- | --- |
+| `index.html` + `assets/app.js` | 主入口工作台（哈希路由 SPA，无构建） |
+| `assets/studio.js` / `studio.css` + `assets/index.html` | 隐藏工作台入口（`/assets/`），依赖 `app.js` 的全局数据/统计函数 |
+| `assets/cloud-sync.js` | 云端同步（`data/state.json` 拉取/推送/inbox 审核） |
+| `scripts/fetch_study.py` | 每周一自动同步「独家特稿」到 `feed.json`（`--dry-run` 只预览不写回） |
+| `data/feed.json` | 全端下发的官方数据端点（公告/日程/学习资料/官方台账） |
+| `data/state.json` | 网页/App 共享 canonical 统一库（当前为空骨架，首次推送后有数据） |
+| `api/` | 安卓 App 版本清单 `version.json` 与历史 APK |
+| `app/` / `app-uniapp/` / `mp-weixin/` | H5 构建产物 / uni-app 源码 / 微信小程序源码 |
+
+本地自检：`node --check assets/app.js assets/studio.js assets/cloud-sync.js`；Windows 上用 `py -3.13 -m http.server` 预览。

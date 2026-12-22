@@ -33,7 +33,6 @@ async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncod
 /* ================= 数据层 ================= */
 function seed(){
   const members=[];
-  const roles=['团支部书记','副书记','组织委员','宣传委员'];
   const ROSTER=[[50,'共青团员'],[51,'中共党员'],[52,'共青团员'],[53,'群众'],[55,'中共党员'],[56,'群众'],
     [57,'共青团员'],[58,'中共党员'],[59,'共青团员'],[60,'群众'],[61,'共青团员'],[62,'共青团员'],
     [63,'共青团员'],[64,'共青团员'],[65,'中共党员'],[66,'共青团员'],[67,'共青团员'],[68,'群众'],
@@ -85,8 +84,17 @@ function seed(){
   return{members,records,volunteers:[],projects,honors:[],createdAt:Date.now()};
 }
 let DB=null;
-function load(){try{DB=JSON.parse(localStorage.getItem(DB_KEY))}catch(e){}if(!DB||!DB.members){DB=seed();save()}}
-function save(){localStorage.setItem(DB_KEY,JSON.stringify(DB));emit()}
+const DB_ARRAYS=['members','records','volunteers','projects','honors','checkins'];
+/* 数据归一化：旧备份/损坏数据缺数组或类型不对时补齐，避免后续 .concat/.map 崩溃 */
+function normalizeDB(d){
+  if(!d||typeof d!=='object'||Array.isArray(d))return null;
+  if(!Array.isArray(d.members)||!Array.isArray(d.records))return null;
+  DB_ARRAYS.forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});
+  return d;
+}
+function load(){try{DB=normalizeDB(JSON.parse(localStorage.getItem(DB_KEY)))}catch(e){DB=null}
+  if(!DB){DB=seed();save()}}
+function save(){try{localStorage.setItem(DB_KEY,JSON.stringify(DB))}catch(e){toast('保存失败：本地存储空间不足或不可用，请先导出备份')}emit()}
 const emit=debounce(()=>{if(cur==='dashboard')render(pgDash)},400);
 const nextId=a=>a.reduce((m,x)=>Math.max(m,x.id||0),0)+1;
 
@@ -101,6 +109,7 @@ async function codeOK(input){const s=SET();const h=await sha(input);return s.cod
 function mask(n){if(!SET().privacy)return n;return n.replace(/^(\S)/,'$1**')}
 
 /* ================= 统计 ================= */
+function realRecords(){return DB.records.slice().concat(feedRows())}
 function feedVols(){if(!FEED||!FEED.volunteers)return[];
   return FEED.volunteers.map(v=>({feed:true,name:v.member||'',member:v.member||'',
     title:v.activity||'',activity:v.activity||'',
@@ -115,14 +124,14 @@ function mergedVols(){const seen={},out=[];
   return out}
 function st(){
   const now=Date.now();
-  const rec=DB.records.concat(feedRows()),vol=mergedVols();
+  const rec=realRecords(),vol=mergedVols();
   const comp=m=>m.political!=='群众'&&m.political!=='境外线上团员',yout=m=>m.political==='群众';
   const done=r=>r.signin&&r.minutes&&r.archived;
   const cnt=(cat,yr)=>rec.filter(r=>r.category===cat&&new Date(r.date).getFullYear()===yr).length;
   const yr=new Date().getFullYear();
   const next=rec.filter(r=>r.date>=today()).sort((a,b)=>a.date-b.date)[0];
   const reminders=[];
-  rec.forEach(r=>{if(!(r.signin&&r.minutes))reminders.push({t:`「${r.title}」三件套待补全`,sub:fmtYMD(r.date)+' · '+r.category,lvl:'bad',go:'#/record/'+r.id})});
+  DB.records.forEach(r=>{if(!(r.signin&&r.minutes))reminders.push({t:`「${r.title}」三件套待补全`,sub:fmtYMD(r.date)+' · '+r.category,lvl:'bad',go:'#/record/'+r.id})});
   const mo=new Date().getMonth();
   if(!rec.some(r=>r.category==='支部委员会'&&new Date(r.date).getMonth()===mo&&new Date(r.date).getFullYear()===yr))
     reminders.push({t:'本月支部委员会尚未开展',sub:'制度要求每月不少于1次',lvl:'warn',go:'#/records'});
@@ -130,7 +139,7 @@ function st(){
   [['支部团员大会','支部团员大会'],['团课','团课']].forEach(([c,n])=>{
     if(!rec.some(r=>r.category===c&&Math.floor(new Date(r.date).getMonth()/3)===q&&new Date(r.date).getFullYear()===yr))
       reminders.push({t:`本季度「${n}」待开展`,sub:'制度要求每季度不少于1次',lvl:'warn',go:'#/records'});});
-  rec.forEach(r=>{if(r.signin&&r.minutes&&!r.synced)reminders.push({t:`「${r.title}」未录入智慧团建`,sub:fmtYMD(r.date),lvl:'warn',go:'#/record/'+r.id})});
+  DB.records.forEach(r=>{if(r.signin&&r.minutes&&!r.synced)reminders.push({t:`「${r.title}」未录入智慧团建`,sub:fmtYMD(r.date),lvl:'warn',go:'#/record/'+r.id})});
   return{memberCnt:DB.members.filter(comp).length,youthCnt:DB.members.filter(yout).length,
     partyCnt:DB.members.filter(m=>m.political==='中共党员').length,
     total:DB.members.length,recCnt:rec.length,photoCnt:rec.reduce((s,r)=>s+(r.photos||0),0),
@@ -138,13 +147,13 @@ function st(){
     doneCnt:rec.filter(done).length,next,reminders:reminders.slice(0,8),yr,cnt};
 }
 function specRows(){const y=new Date().getFullYear();
-  const all=DB.records.concat(feedRows());
+  const all=realRecords();
   return SPEC.map(([name,cat,quota])=>{const n=all.filter(r=>
       (r.types?r.types.includes(cat):r.category===cat)&&new Date(r.date).getFullYear()===y).length;
     return{name,cat,quota,n,pct:quota?Math.min(100,Math.round(n/quota*100)):100}})}
 function index(){const rows=specRows();const six=rows.slice(0,6);
   const pct=six.reduce((s,r)=>s+r.pct,0)/six.length;
-  const all=DB.records.concat(feedRows());
+  const all=realRecords();
   const complete=all.length?all.filter(r=>r.signin&&r.minutes&&r.archived).length/all.length*100:0;
   return Math.round(pct*.7+complete*.3)}
 
@@ -210,16 +219,23 @@ window.initFx=()=>{document.querySelectorAll('.hero .n b,.card.stat .v').forEach
   const tb=document.querySelector('.topbar');let tt=document.getElementById('toTop');
   if(!tt){tt=document.createElement('button');tt.id='toTop';tt.innerHTML='↑';
     tt.onclick=()=>scrollTo({top:0,behavior:'smooth'});document.body.appendChild(tt)}
-  addEventListener('scroll',()=>{tb&&tb.classList.toggle('slim',scrollY>40);
-    tt.classList.toggle('on',scrollY>420)},{passive:true})};
+  tt.classList.toggle('on',scrollY>420);
+  if(!window.__fxBound){window.__fxBound=true;
+    addEventListener('scroll',()=>{const t2=document.querySelector('.topbar');t2&&t2.classList.toggle('slim',scrollY>40);
+      const b2=document.getElementById('toTop');b2&&b2.classList.toggle('on',scrollY>420)},{passive:true})}};
 function greet(){const h=new Date().getHours();
   return h<6?'夜深了':h<9?'早上好':h<12?'上午好':h<14?'中午好':h<18?'下午好':'晚上好'}
-function nav(){const h=location.hash.slice(2)||'dashboard';const[name,arg]=h.split('/');
+function nav(){const raw=location.hash.slice(2)||'dashboard';
+  const qi=raw.indexOf('?'),path=qi>=0?raw.slice(0,qi):raw,query=qi>=0?raw.slice(qi+1):'';
+  const[name,arg]=path.split('/');
+  clearInterval(window.__cd);window.__cd=0;
+  if(name!=='showcase'&&window.__scActive)scCleanup();
   if(!auth()){renderLock();return}
   cur=routes[name]?name:'dashboard';
   if(name==='showcase'){renderShowcase();return}
-  render(()=>routes[cur](arg||decodeURIComponent(location.hash.split('?')[1]||'')))}
+  render(()=>routes[cur](arg?decodeURIComponent(arg):decodeURIComponent(query)))}
 function render(fn){const app=$('#app');
+  clearInterval(window.__cd);window.__cd=0;
   app.innerHTML=topbar()+`<main><div class="page" id="pg"></div></main>`+navbar();
   fn&&fn();window.scrollTo(0,0);initFx()}
 function topbar(){return`<div class="topbar"><div class="brand"><span class="flag">⚑</span><div><div>CYSL 支部工作台</div>
@@ -297,7 +313,7 @@ function pgDash(){const s=st(),pg=$('#pg');
       <div class="bars">${(()=>{const ms=[];const now=new Date();
         for(let i=11;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);
           ms.push({k:d.getFullYear()+'-'+(d.getMonth()+1),l:(d.getMonth()+1)+'月',n:0})}
-        DB.records.concat(feedRows()).forEach(r=>{const d=new Date(r.date);const k=d.getFullYear()+'-'+(d.getMonth()+1);
+        realRecords().forEach(r=>{const d=new Date(r.date);const k=d.getFullYear()+'-'+(d.getMonth()+1);
           const m=ms.find(x=>x.k===k);if(m)m.n++});
         const mx=Math.max(1,...ms.map(m=>m.n));
         return ms.map((m,i)=>`<div class="b ${i===11?'hi':''}" title="${m.l}：${m.n}条"><i style="height:${Math.round(m.n/mx*100)}%"></i><span>${i===11?'本月':m.l}</span></div>`).join('')})()}</div>
@@ -311,7 +327,7 @@ function pgDash(){const s=st(),pg=$('#pg');
           <span class="hv">${h}h</span></div>`).join(''):'<div class="empty" style="padding:20px">暂无志愿数据</div>'})()}</div>
     <div class="card"><h3><span class="dot"></span>类别分布</h3>
       ${(()=>{const g={'三会':0,'两制':0,'一课':0,'拓展':0};
-        DB.records.concat(feedRows()).forEach(r=>{(r.types||[r.category||'']).forEach(c=>{g[/大会|委员会|小组/.test(c)?'三会':/评议|注册/.test(c)?'两制':/团课/.test(c)?'一课':'拓展']++})});
+        realRecords().forEach(r=>{(r.types||[r.category||'']).forEach(c=>{g[/大会|委员会|小组/.test(c)?'三会':/评议|注册/.test(c)?'两制':/团课/.test(c)?'一课':'拓展']++})});
         const mx=Math.max(1,...Object.values(g));
         return Object.entries(g).map(([k,n])=>`<div class="hbar"><span class="nm">“${k}”</span>
           <span class="tr"><i style="width:${Math.round(n/mx*100)}%"></i></span>
@@ -319,7 +335,7 @@ function pgDash(){const s=st(),pg=$('#pg');
       <div style="font-size:11px;color:var(--mut);margin-top:6px">对照《团支部工作条例》频次要求自查</div></div>
   </div>
   <div class="card" style="margin-top:14px"><h3><span class="dot"></span>支部动态 <a href="#/records" style="margin-left:auto;font-size:12px;font-weight:400">全部 ›</a></h3>
-    <div class="feed-strip">${DB.records.concat(feedRows()).sort((a,b)=>b.date-a.date).slice(0,8).map(r=>`
+    <div class="feed-strip">${realRecords().sort((a,b)=>b.date-a.date).slice(0,8).map(r=>`
       <a class="feed-card" href="#/${r.feed?'frecord':'record'}/${r.feed?r.fid:r.id}"><div class="fd">${fmtYMD(r.date).slice(5)} · ${esc(r.category||'')}</div>
       <div class="ft">${esc(mask(r.title))}</div>
       <div class="fm">${r.location?'📍'+esc(r.location)+' · ':''}${r.attendees||0}人到会</div></a>`).join('')
@@ -340,16 +356,15 @@ function pgDash(){const s=st(),pg=$('#pg');
         <span class="ic">${r.lvl==='bad'?'⚠':'◔'}</span><span class="t">${esc(r.t)}<br><small>${esc(r.sub)}</small></span><span>›</span></div>`).join('')
       :'<div class="empty"><span class="big">✅</span>各项留痕规范运转良好</div>'}</div>
     <div class="card"><h3><span class="dot"></span>最近留痕</h3>
-      ${DB.records.concat(feedRows()).sort((a,b)=>b.date-a.date).slice(0,5).map(r=>rowHTML(r)).join('')||'<div class="empty"><span class="big">🗂</span>暂无留痕</div>'}
+      ${realRecords().sort((a,b)=>b.date-a.date).slice(0,5).map(r=>rowHTML(r)).join('')||'<div class="empty"><span class="big">🗂</span>暂无留痕</div>'}
       <div style="text-align:center;margin-top:8px"><a class="btn ghost sm" href="#/records">查看全部 ›</a></div></div>
   </div>`;
 
 /** 角色差异化面板：支委看「管理速览」，团员/群众看「我的支部生活」 */
 function rolePanel(s){
   if(role()==='committee'){
-    const miss=DB.records.filter(r=>!(r.signin&&r.minutes&&r.photos&&r.photos.length)).length;
+    const miss=DB.records.filter(r=>!(r.signin&&r.minutes&&r.photos)).length;
     const unsynced=DB.records.filter(r=>!r.synced).length;
-    const canSign=DB.records.filter(r=>day0(r.date)>=today()-3*864e5).length;
     return `<div class="card role-panel" style="border-left:4px solid var(--red)"><h3><span class="dot"></span>🛠 支委管理速览</h3>
       <div class="rp-grid">
         <a class="rp-item" href="#/records"><b>${miss}</b><span>缺三件套记录</span></a>
@@ -374,10 +389,11 @@ function rolePanel(s){
     <div style="font-size:12px;color:var(--mut);margin-top:10px">💡 活动前打开页面点「扫码签到」即完成留痕；工时与成长记录由支委统一登记，可在「志愿」页查看支部排名。</div></div>`;
 }
   ring($('#ring'),index());radar($('#radar'),specRows().slice(0,6).map(r=>r.pct));
-  if(s.next){const end=day0(s.next.date)+9*36e5;const tick=()=>{let d=Math.max(0,end-Date.now());
+  if(s.next){const end=day0(s.next.date)+9*36e5;const tick=()=>{if(!$('#cd-天')){clearInterval(window.__cd);window.__cd=0;return}
+    let d=Math.max(0,end-Date.now());
     const u={天:d/864e5|0,时:d/36e5%24|0,分:d/6e4%60|0,秒:d/1e3%60|0};
     Object.entries(u).forEach(([k,v])=>{const e=$('#cd-'+k);if(e)e.textContent=String(v).padStart(2,'0')})};
-    tick();const iv=setInterval(tick,1e3);if(!window.__cd)window.__cd=iv;else{clearInterval(window.__cd);window.__cd=iv}}
+    tick();window.__cd=setInterval(tick,1e3)}
 }
 function rowHTML(r){return`<a class="row" href="#/${r.feed?'frecord':'record'}/${r.feed?r.fid:r.id}">
   <span class="cat" style="background:#f5ece4">${CAT_ICON[r.category]||'📌'}</span>
@@ -401,6 +417,7 @@ function feedRows(){if(!FEED||!FEED.records)return[];
     location:r.location||'',attendees:r.attendees||Math.max(0,(r.expected||[]).length-(r.absent||[]).length),host:r.host||'',
     summary:r.summary||'',expected:r.expected||[],floating:r.floating||[],
     absent:r.absent||[],observers:r.observers||[],attachments:r.attachments||[],
+    photoUrls:r.photoUrls||[],photos:r.photos||(r.photoUrls||[]).length,
     signin:true,minutes:!!r.summary,archived:true,synced:true}))}
 function pgFeedRec(idx){const r=feedRows()[idx],pg=$('#pg');
   if(!r){pg.innerHTML='<div class="empty">记录不存在</div>';return}
@@ -414,7 +431,8 @@ function pgFeedRec(idx){const r=feedRows()[idx],pg=$('#pg');
     <dt>应到</dt><dd>${exp} 人</dd><dt>实到</dt><dd>${real} 人</dd>
     <dt>缺席</dt><dd>${r.absent.length} 人</dd><dt>流动团员</dt><dd>无</dd>
     ${r.attachments.length?`<dt>活动资料</dt><dd>${r.attachments.map(a=>{const s=typeof a==='string'?a.split('|'):null;const n=s?s[0]:(a.name||'附件');const u=s?(s[1]||''):(a.url||'');return u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} ↗</a>`:esc(n)}).join('<br>')}</dd>`:''}</dl>
-    <div class="sect">会议内容</div><div class="paper">${esc(r.summary||'（未填写）')}</div></div>
+    <div class="sect">会议内容</div><div class="paper">${esc(r.summary||'（未填写）')}</div>
+    ${r.photoUrls.length?`<div class="sect">活动照片</div><div style="display:flex;gap:8px;flex-wrap:wrap">${r.photoUrls.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="活动照片" loading="lazy" style="width:150px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line)"></a>`).join('')}</div>`:''}</div>
   <div class="card" style="margin-top:14px"><h3><span class="dot"></span>参会人员</h3>
     <div class="sect">应参加团员（${r.expected.length}人）</div><div>${aL(r.expected)}</div>
     <div class="sect">流动团员</div><div><span style="color:var(--mut)">无</span></div>
@@ -466,7 +484,7 @@ function pgRecord(id){const r=DB.records.find(x=>x.id==id),pg=$('#pg');
     </div></div>`}
 function checkinList(rid){const l=(DB.checkins||[]).filter(c=>c.rid===rid);
   return l.map(c=>`<div class="vrow"><span class="nm">${esc(c.name)}</span><span style="font-size:12px;color:var(--mut)">${fmt(c.ts)} ${new Date(c.ts).toTimeString().slice(0,5)}</span></div>`).join('')}
-window.onsite=id=>{const r=DB.records.find(x=>x.id==id);r.attendees=(r.attendees||0)+1;save();pgRecord(id);toast('已登记 1 人到场')};
+window.onsite=id=>{const r=DB.records.find(x=>x.id==id);if(!r)return;r.attendees=(r.attendees||0)+1;save();pgRecord(id);toast('已登记 1 人到场')};
 window.delRecord=id=>{if(!confirm('删除该留痕记录？'))return;DB.records=DB.records.filter(r=>r.id!=id);save();location.hash='#/records';toast('已删除')};
 window.editRecord=id=>{const r=id?DB.records.find(x=>x.id==id):{category:CATS[0],title:'',date:today(),location:'',attendees:0,host:'',summary:'',photos:0,projectId:0};
   modal(`<h3>${id?'编辑':'新建'}留痕</h3>
@@ -487,8 +505,12 @@ window.saveRecord=id=>{const g=i=>$('#'+i).value.trim();
   const flags={};$$('#modal-root .fchip[data-k]').forEach(c=>flags[c.dataset.k]=c.classList.contains('on'));
   const o={category:g('f-cat'),title:t,date:new Date(g('f-date')+'T00:00:00').getTime()||today(),location:g('f-loc'),
     host:g('f-host'),attendees:+g('f-att')||0,photos:+g('f-ph')||0,projectId:+g('f-proj')||0,summary:g('f-sum'),...flags};
-  if(id){Object.assign(DB.records.find(r=>r.id==id),o)}else DB.records.push({id:nextId(DB.records),...o});
-  save();closeModal();if(cur==='record')pgRecord(id||DB.records[DB.records.length-1].id);else listRecords();toast('已保存')};
+  const hit=id&&DB.records.find(r=>r.id==id);
+  if(hit)Object.assign(hit,o);else DB.records.push({id:nextId(DB.records),...o});
+  save();closeModal();
+  if(cur==='record')pgRecord(hit?hit.id:DB.records[DB.records.length-1].id);
+  else if(cur==='records')listRecords();else nav();
+  toast('已保存')};
 
 /* ================= 月历 ================= */
 let calYm=null,calSel=null;
@@ -503,16 +525,15 @@ window.calShift=d=>{calYm[1]+=d;if(calYm[1]<0){calYm[1]=11;calYm[0]--}if(calYm[1
 window.calPick=t=>{calSel=calSel===t?null:t;drawCal()};
 function drawCal(){const[y,m]=calYm;$('#calt').textContent=`${y}年${m+1}月`;
   const first=new Date(y,m,1),dow=(first.getDay()+6)%7,dim=new Date(y,m+1,0).getDate();
-  const days=new Set(DB.records.concat(feedRows()).map(r=>day0(r.date)));
+  const days=new Set(realRecords().map(r=>day0(r.date)));
   let h=['一','二','三','四','五','六','日'].map(d=>`<div class="cal-dow">${d}</div>`).join('');
   for(let i=0;i<dow;i++)h+='<div class="cal-cell dim"></div>';
   for(let d=1;d<=dim;d++){const t=new Date(y,m,d).getTime();
     h+=`<div class="cal-cell ${t===today()?'today':''} ${t===calSel?'sel':''}" onclick="calPick(${t})">${d}${days.has(t)?'<span class="dotp"></span>':''}</div>`}
   $('#calg').innerHTML=h;
-  const list=DB.records.concat(feedRows()).filter(r=>day0(r.date)===(calSel??today()));calSel===undefined;
+  const list=realRecords().filter(r=>day0(r.date)===(calSel??today()));
   $('#cald').textContent=calSel?fmtYMD(calSel)+' 的活动':(list.length?'今日活动':'当日活动');
-  $('#call').innerHTML=(calSel!=null||list.length?list:DB.records.filter(r=>day0(r.date)===today()))
-    .map(r=>rowHTML(r)).join('')||'<div class="empty" style="padding:16px">当日无留痕活动</div>'}
+  $('#call').innerHTML=list.map(r=>rowHTML(r)).join('')||'<div class="empty" style="padding:16px">当日无留痕活动</div>'}
 
 /* ================= 活力评比榜 ================= */
 let rankPeriod='year'; // year | month
@@ -528,7 +549,7 @@ function rankRows(){
   DB.members.forEach(m=>{agg[m.name]={m,h:0,vol:0,att:0}});
   mergedVols().forEach(v=>{const nm=v.name||((DB.members.find(x=>x.id===v.memberId)||{}).name);
     const a=agg[nm];if(a&&inP(v.date)){a.h+=v.hours;a.vol++}});
-  DB.records.concat(feedRows()).forEach(r=>{if(!inP(r.date))return;
+  realRecords().forEach(r=>{if(!inP(r.date))return;
     const exp=new Set(r.expected||[]);(r.absent||[]).forEach(n=>exp.delete(n));
     exp.forEach(n=>{if(agg[n])agg[n].att++})});
   return Object.values(agg).map(a=>({...a,score:a.h*2+a.vol*3+a.att}))
@@ -574,7 +595,7 @@ function pgVol(){const pg=$('#pg');const s=st();
     ${mergedVols().slice().sort((a,b)=>b.date-a.date).map(v=>{const m=DB.members.find(x=>x.id===v.memberId);
     return`<div class="row"><span class="cat" style="background:#fbeaea">💗</span>
     <span class="tt"><b>${esc(v.title)}</b><small>${esc(mask(m?m.name:'—'))} · ${fmtYMD(v.date)}</small></span>
-    <span class="end"><b style="color:var(--red-d)">${v.hours}h</b>${canEdit()?` <button class="btn ghost sm" onclick="delVol(${v.id})">删</button>`:''}</span></div>`}).join('')
+    <span class="end"><b style="color:var(--red-d)">${v.hours}h</b>${canEdit()&&!v.feed?` <button class="btn ghost sm" onclick="delVol(${v.id})">删</button>`:''}</span></div>`}).join('')
     ||'<div class="empty"><span class="big">💗</span>暂无记录</div>'}</div>`;
   const c=$('#vchart');if(c)bars(c,rows.filter(r=>r.h>0).slice(0,10).map(r=>({n:mask(r.m.name),v:r.h})),Math.max(120,Math.min(10,rows.filter(r=>r.h>0).length)*26))}
 window.delVol=id=>{if(!confirm('删除该条记录？'))return;DB.volunteers=DB.volunteers.filter(v=>v.id!=id);save();pgVol()};
@@ -585,8 +606,11 @@ window.editVol=()=>{modal(`<h3>登记志愿时长</h3>
   <div class="field"><label>日期</label><input id="f-d" type="date" value="${fmt(Date.now())}"></div></div>
   <div class="mrow"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn" onclick="saveVol()">保存</button></div>`)};
 window.saveVol=()=>{const t=$('#f-vt').value.trim();if(!t){toast('请填写服务内容');return}
-  DB.volunteers.push({id:nextId(DB.volunteers),memberId:+$('#f-m').value,title:t,hours:+$('#f-h').value||0,
-    date:new Date($('#f-d').value+'T00:00:00').getTime()});save();closeModal();pgVol();toast('已登记')};
+  const h=+$('#f-h').value,d=new Date($('#f-d').value+'T00:00:00').getTime();
+  if(!(h>0)){toast('请填写大于 0 的时长');return}
+  if(isNaN(d)){toast('请选择日期');return}
+  DB.volunteers.push({id:nextId(DB.volunteers),memberId:+$('#f-m').value,title:t,hours:h,date:d});
+  save();closeModal();pgVol();toast('已登记')};
 
 /* ================= 立项 ================= */
 function pgProjects(){const pg=$('#pg');
@@ -635,8 +659,11 @@ window.saveProject=id=>{const n=$('#f-n').value.trim();if(!n){toast('请填写�
   const o={name:n,category:$('#f-c').value,status:+$('#f-s').value,progress:+$('#f-p').value,
     startMillis:new Date($('#f-sd').value+'T00:00:00').getTime(),endMillis:new Date($('#f-ed').value+'T00:00:00').getTime(),
     target:$('#f-t').value.trim(),basis:$('#f-b').value.trim(),plan:$('#f-pl').value.trim(),outcome:$('#f-o').value.trim()};
-  if(id)Object.assign(DB.projects.find(p=>p.id==id),o);else DB.projects.push({id:nextId(DB.projects),createdAt:Date.now(),...o});
-  save();closeModal();cur==='project'?pgProject(id||DB.projects.at(-1).id):pgProjects();toast('已保存')};
+  const hit=id&&DB.projects.find(p=>p.id==id);
+  if(hit)Object.assign(hit,o);else DB.projects.push({id:nextId(DB.projects),createdAt:Date.now(),...o});
+  save();closeModal();
+  if(cur==='project')pgProject(hit?hit.id:DB.projects[DB.projects.length-1].id);else pgProjects();
+  toast('已保存')};
 
 /* ================= 成员 ================= */
 let memQ='';
@@ -667,7 +694,8 @@ window.editMember=id=>{const m=id?DB.members.find(x=>x.id==id):{name:'',sid:'',p
   <button class="btn ghost" onclick="closeModal()">取消</button><button class="btn" onclick="saveMember(${id||0})">保存</button></div>`)};
 window.saveMember=id=>{const n=$('#f-mn').value.trim();if(!n){toast('请填写姓名或占位名');return}
   const o={name:n,sid:$('#f-ms').value.trim(),political:$('#f-mp').value,role:$('#f-mr').value==='无'?'':$('#f-mr').value};
-  if(id)Object.assign(DB.members.find(m=>m.id==id),o);else DB.members.push({id:nextId(DB.members),...o});
+  const hit=id&&DB.members.find(m=>m.id==id);
+  if(hit)Object.assign(hit,o);else DB.members.push({id:nextId(DB.members),...o});
   save();closeModal();listMembers();toast('已保存')};
 window.delMember=id=>{if(!confirm('删除该成员？相关志愿记录将保留'))return;
   DB.members=DB.members.filter(m=>m.id!=id);save();closeModal();listMembers();toast('已删除')};
@@ -737,16 +765,18 @@ window.editHonor=()=>{modal(`<h3>登记荣誉</h3>
   <div class="mrow"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn" onclick="saveHonor()">保存</button></div>`)};
 window.saveHonor=()=>{const t=$('#f-ht').value.trim();if(!t)return toast('请填写荣誉名称');
   DB.honors.push({id:nextId(DB.honors),title:t,level:$('#f-hl').value,date:new Date($('#f-hd').value+'T00:00:00').getTime()});save();closeModal();pgSystem()};
-window.delHonor=id=>{DB.honors=DB.honors.filter(h=>h.id!=id);save();pgSystem()};
-window.exportJSON=()=>{const b=new Blob([JSON.stringify(DB,null,1)],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='cysl-backup-'+fmt(Date.now())+'.json';a.click();toast('已导出备份')};
+window.delHonor=id=>{if(!confirm('删除该荣誉记录？'))return;DB.honors=DB.honors.filter(h=>h.id!=id);save();pgSystem()};
+const _dl=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),3000)};
+window.exportJSON=()=>{_dl(new Blob([JSON.stringify(DB,null,1)],{type:'application/json'}),
+  'cysl-backup-'+fmt(Date.now())+'.json');toast('已导出备份')};
 const _csv=(rows,name)=>{const csv='﻿'+rows.map(r=>r.map(c=>'"'+String(c??'').replace(/"/g,'""')+'"').join(',')).join('\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name;a.click()};
+  _dl(new Blob([csv],{type:'text/csv'}),name)};
 window.exportCSV=()=>{_csv([['日期','类型','标题','地点','人数','签到表','会议记录','照片数','已录入智慧团建','已归档','摘要'],
-  ...DB.records.slice().sort((a,b)=>a.date-b.date).map(r=>[fmtYMD(r.date),r.type,r.title,r.location,r.attendees||0,
+  ...DB.records.slice().sort((a,b)=>a.date-b.date).map(r=>[fmtYMD(r.date),r.category,r.title,r.location,r.attendees||0,
   r.signin?'✓':'',r.minutes?'✓':'',r.photos||0,r.synced?'✓':'',r.archived?'✓':'',r.summary])],
   'cysl-留痕台账-'+fmt(Date.now())+'.csv');toast('已导出，Excel/WPS 可直接打开')};
-window.exportVolCSV=()=>{const byM={},cnt={};DB.volunteers.forEach(v=>{byM[v.memberId]=(byM[v.memberId]||0)+v.hours;cnt[v.memberId]=(cnt[v.memberId]||0)+1});
+window.exportVolCSV=()=>{const byM={},cnt={};mergedVols().forEach(v=>{byM[v.memberId]=(byM[v.memberId]||0)+v.hours;cnt[v.memberId]=(cnt[v.memberId]||0)+1});
   _csv([['姓名','政治面貌','累计时长(h)','服务次数'],
   ...DB.members.map(m=>[mask(m.name),m.political,byM[m.id]||0,cnt[m.id]||0])],
   'cysl-服务记录-'+fmt(Date.now())+'.csv');toast('已导出（脱敏模式生效中则姓名已遮蔽）')};
@@ -754,12 +784,13 @@ window.copyLedger=async()=>{const s=st();
   const lines=[`【${BRANCH} · 台账摘要 ${fmt(Date.now())}】`,...specRows().map(r=>`${r.name}：${r.n}/${r.quota}`),
   `留痕 ${s.recCnt} 条 · 志愿服务 ${s.volHours}h · 照片 ${s.photoCnt} 张`,'',
   '日期\t类型\t标题\t地点\t人数\t三件套',
-  ...DB.records.slice().sort((a,b)=>b.date-a.date).map(r=>[fmtYMD(r.date),r.type,r.title,r.location,r.attendees||0,
+  ...DB.records.slice().sort((a,b)=>b.date-a.date).map(r=>[fmtYMD(r.date),r.category,r.title,r.location,r.attendees||0,
   (r.signin&&r.minutes&&r.photos)?'✓':'缺'].join('\t'))];
   try{await navigator.clipboard.writeText(lines.join('\n'));toast('已复制，直接粘贴进 Excel/微信即可')}catch(e){toast('复制失败：'+e.message)}};
 window.importJSON=inp=>{const f=inp.files[0];if(!f)return;const r=new FileReader();
-  r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.members||!d.records)throw 0;
-    if(confirm('导入将覆盖当前全部数据，确定？')){DB=d;save();pgSystem();toast('已恢复 '+d.records.length+' 条留痕')}}catch(e){toast('文件格式不正确')}};r.readAsText(f)};
+  r.onload=()=>{try{const d=normalizeDB(JSON.parse(r.result));if(!d)throw 0;
+    if(confirm('导入将覆盖当前全部数据，确定？')){DB=d;save();pgSystem();toast('已恢复 '+d.records.length+' 条留痕')}}catch(e){toast('文件格式不正确')}
+    inp.value=''};r.readAsText(f)};
 window.resetAll=()=>{if(confirm('将清空全部数据并恢复初始示例，确定？')){DB=seed();save();pgSystem();toast('已重置')}};
 window.changeCode=async()=>{modal(`<h3>修改管理口令</h3>
   <div class="field"><label>新口令</label><input id="f-pw" type="password" maxlength="20"></div>
@@ -780,7 +811,8 @@ window.genReport=()=>{const s=st(),y=s.yr,rows=specRows();
 function pgCheckin(q){const pg=$('#pg');const id=+new URLSearchParams(q||'').get('e');
   const r=DB.records.find(x=>x.id==id);
   if(!r){pg.innerHTML='<div class="empty"><span class="big">❓</span>签到链接无效或活动已删除</div>';return}
-  const done=(DB.checkins||[]).some(c=>c.rid==id&&c.who===((auth()||{}).who));
+  const who=(auth()||{}).who;
+  const done=!!who&&(DB.checkins||[]).some(c=>c.rid==id&&(c.who||c.name)===who);
   pg.innerHTML=`<div style="max-width:460px;margin:20px auto"><div class="card" style="text-align:center;padding:30px">
   <div style="font-size:44px">${CAT_ICON[r.category]||'📌'}</div>
   <h2 style="margin:12px 0 4px;font-size:18px">${esc(r.title)}</h2>
@@ -791,13 +823,16 @@ function pgCheckin(q){const pg=$('#pg');const id=+new URLSearchParams(q||'').get
   <div style="font-size:11px;color:var(--mut);margin-top:12px">当前已签到 ${(DB.checkins||[]).filter(c=>c.rid==id).length+(r.attendees||0)} 人 · 数据存于本机</div>
   </div></div>`}
 window.doCheckin=id=>{const name=$('#ci-name').value.trim()||'匿名'+String(Date.now()).slice(-4);
-  DB.checkins=DB.checkins||[];const a=auth()||{};a.who=name;sessionStorage.setItem(AUTH_KEY,JSON.stringify(a));
-  DB.checkins.push({rid:id,name,ts:Date.now()});save();
+  DB.checkins=DB.checkins||[];const a=auth()||{};
+  if(DB.checkins.some(c=>c.rid==id&&(c.name===name||(a.who&&c.who===a.who)))){toast('已签到，无需重复签到');return}
+  a.who=name;sessionStorage.setItem(AUTH_KEY,JSON.stringify(a));
+  DB.checkins.push({rid:id,name,who:name,ts:Date.now()});save();
   toast('签到成功 ✓');pgCheckin('e='+id)};
 
 /* ================= 出片展示屏 ================= */
 let scTimer=null,scIdx=0;
-function renderShowcase(){const s=st();document.title='CYSL · 支部名片';
+function renderShowcase(){if(window.__scActive)scCleanup();
+  const s=st();document.title='CYSL · 支部名片';
   const slides=[
     {n:'支部名片',h:`<div class="sc-panel"><h4>BRANCH PROFILE · 支部名片</h4>
       <div style="font-size:clamp(18px,2.6vw,30px);font-weight:800;line-height:1.4">${BRANCH}</div>
@@ -811,7 +846,7 @@ function renderShowcase(){const s=st();document.title='CYSL · 支部名片';
       ${s.next?`<div class="sc-big" id="sc-cd">--</div><div class="sc-lb">天后 · ${esc(s.next.title)}</div>
       <div style="margin-top:8px;font-size:12px;opacity:.7">${fmtYMD(s.next.date)} · ${esc(s.next.location)}</div>`
       :'<div class="sc-big">—</div><div class="sc-lb">暂无计划活动</div>'}
-      <div style="margin-top:auto" class="sc-qr">${qrImg(SITE+'#/checkin',110)}<span>扫码进入工作台</span></div></div>`},
+      <div style="margin-top:auto" class="sc-qr">${qrImg(SITE,110)}<span>扫码进入工作台</span></div></div>`},
     {n:'体系看板',h:`<div class="sc-panel"><h4>SYSTEM INDEX · 三会两制一课</h4>
       ${specRows().map(r=>`<div class="vrow" style="padding:7px 0"><span class="nm" style="color:#fff;opacity:.85;width:120px">${r.name}</span>
       <span class="bar" style="background:rgba(255,255,255,.12)"><i style="width:${r.pct}%;background:linear-gradient(90deg,#f6d9a0,#e8b45a)"></i></span>
@@ -826,7 +861,7 @@ function renderShowcase(){const s=st();document.title='CYSL · 支部名片';
         <div class="sc-kpi"><b>${DB.projects.length}</b><span>在研立项</span></div></div></div>`},
     {n:'组织生活',h:`<div class="sc-panel"><h4>ORG-LIFE · 组织生活落实</h4>
       ${(()=>{const g={'三会':0,'两制':0,'一课':0,'拓展':0};
-        const allR=DB.records.concat(feedRows());
+        const allR=realRecords();
         allR.forEach(r=>{(r.types||[r.category||'']).forEach(c=>{g[/大会|委员会|小组/.test(c)?'三会':/评议|注册/.test(c)?'两制':/团课/.test(c)?'一课':'拓展']++})});
         const triad=allR.filter(r=>r.signin&&r.minutes&&(r.photos||0)>=3).length;
         return `<div class="sc-kpis" style="grid-template-columns:repeat(2,1fr)">
@@ -842,7 +877,7 @@ function renderShowcase(){const s=st();document.title='CYSL · 支部名片';
         :'<div class="sc-lb">暂无志愿记录</div>'})()}
       <div class="sc-lb" style="margin-top:auto">累计服务 ${s.volHours} 小时</div></div>`},
     {n:'风采动态',h:`<div class="sc-panel"><h4>RECENT · 留痕风采</h4><div class="sc-list">
-      ${DB.records.concat(feedRows()).sort((a,b)=>b.date-a.date).slice(0,8).map(r=>`<div class="it"><span>${CAT_ICON[r.category]||''} ${esc(r.title)}</span><span style="opacity:.6">${fmtYMD(r.date)}</span></div>`).join('')||'<div style="opacity:.6">暂无记录</div>'}</div></div>
+      ${realRecords().sort((a,b)=>b.date-a.date).slice(0,8).map(r=>`<div class="it"><span>${CAT_ICON[r.category]||''} ${esc(r.title)}</span><span style="opacity:.6">${fmtYMD(r.date)}</span></div>`).join('')||'<div style="opacity:.6">暂无记录</div>'}</div></div>
       <div class="sc-panel" style="max-width:340px"><h4>PROJECT · 重点立项</h4>
       ${DB.projects.slice(0,2).map(p=>`<div style="margin-bottom:16px"><div style="font-size:14px;font-weight:700;line-height:1.4">${esc(p.name)}</div>
       <div class="pbar" style="margin-top:8px;background:rgba(255,255,255,.12)"><i style="width:${p.progress}%;background:linear-gradient(90deg,#f6d9a0,#e8b45a)"></i></div>
@@ -889,15 +924,18 @@ function renderShowcase(){const s=st();document.title='CYSL · 支部名片';
   stageEl.addEventListener('click',()=>{if(scTimer){clearInterval(scTimer);scTimer=null}
     else scTimer=setInterval(()=>{scIdx=(scIdx+1)%$$('.sc-slide').length;
       $$('.sc-slide').forEach((el,i)=>el.classList.toggle('on',i===scIdx));
-      $$('.sc-dots i').forEach((el,i)=>el.classList.toggle('on',i===scIdx))},7000)})}
+      $$('.sc-dots i').forEach((el,i)=>el.classList.toggle('on',i===scIdx))},7000)});
+  window.__scActive=true}
 function scKeys(e){if(e.key==='Escape')exitShowcase();
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=$$('.sc-slide').length;
     scIdx=(scIdx+(e.key==='ArrowRight'?1:-1)+n)%n;
     $$('.sc-slide').forEach((el,i)=>el.classList.toggle('on',i===scIdx));
     $$('.sc-dots i').forEach((el,i)=>el.classList.toggle('on',i===scIdx))}}
-window.exitShowcase=()=>{clearInterval(scTimer);clearInterval(window.__scClock);
-  document.removeEventListener('keydown',scKeys);document.title='CYSL · 团支部数字化工作台';
-  if(document.fullscreenElement)document.exitFullscreen();nav()};
+function scCleanup(){clearInterval(scTimer);scTimer=null;clearInterval(window.__scClock);window.__scClock=0;
+  document.removeEventListener('keydown',scKeys);document.title='CYSL · 团支部数字化工作台';window.__scActive=false}
+window.exitShowcase=()=>{if(window.__scActive)scCleanup();if(document.fullscreenElement)document.exitFullscreen();
+  const h=location.hash.slice(2);
+  if(!h||h.split('/')[0].split('?')[0]==='showcase')location.hash='#/dashboard';else nav()};
 
 /* ================= 入党日程 ================= */
 const PARTY={
@@ -927,6 +965,9 @@ const PARTY={
   ['📚','成绩与任职','成绩好是首要条件但非充分条件；建议有干部任职经历并积累志愿时长，具体以导员、院团委书记意见为准。'],
   ['⏱️','发展时长','全流程最快2年3个月；积极分子到发展对象可能延长，最长案例约3年9个月。']]};
 let partyTab='overview',partyBatch=0;
+window.toggleMat=(mi,ii)=>{const key='cysl_mat';let c={};try{c=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}
+  const k=mi+'-'+ii;c[k]=!c[k];try{localStorage.setItem(key,JSON.stringify(c))}catch(e){}
+  if(cur==='party')pgParty()};
 function pgParty(){const pg=$('#pg');
   const tabs=[['overview','📊 总览'],['timeline','📅 时间线'],['materials','📋 材料清单'],['notes','⚠️ 注意事项']];
   pg.innerHTML=`<div class="page-h"><h2>入党日程表</h2><span class="hint">流程指南 · 批次安排 · 材料清单 · 避坑须知</span></div>
@@ -952,7 +993,7 @@ function pgParty(){const pg=$('#pg');
     const tot=PARTY.materials.reduce((s,m)=>s+m[2].length,0),done=Object.values(ck).filter(Boolean).length;
     el.innerHTML=`<div class="card"><h3><span class="dot"></span>材料准备进度 ${done}/${tot}</h3><div class="pbar"><i style="width:${tot?done/tot*100:0}%"></i></div></div>
     ${PARTY.materials.map((m,mi)=>`<div class="card" style="margin-top:14px"><h3><span class="dot"></span>${m[0]} <span class="chip" style="margin-left:4px">${m[1]}</span></h3>
-    ${m[2].map((it,ii)=>`<div class="vrow" onclick="(function(){let c=JSON.parse(localStorage.getItem('${key}')||'{}');c['${mi}-${ii}']=!c['${mi}-${ii}'];localStorage.setItem('${key}',JSON.stringify(c));pgParty()})()" style="cursor:pointer">
+    ${m[2].map((it,ii)=>`<div class="vrow" onclick="toggleMat(${mi},${ii})" style="cursor:pointer">
     <span style="font-size:17px">${ck[mi+'-'+ii]?'✅':'⬜'}</span><span style="flex:1"><b style="font-size:13.5px">${it[0]}</b><br><small style="color:var(--mut)">${it[1]}</small></span></div>`).join('')}</div>`).join('')}`}
   if(partyTab==='notes')el.innerHTML=PARTY.notes.map(n=>`<div class="card" style="margin-bottom:12px"><h3>${n[0]} ${n[1]}</h3><div style="font-size:13.5px;line-height:1.7;color:#4a3d38">${n[2]}</div></div>`).join('')
 }
@@ -1143,16 +1184,20 @@ function pgKnowledge(){$('#pg').innerHTML=`<div class="page-h"><h2>学习</h2><s
 
 /* ================= 官方公告（feed.json 数据源） ================= */
 let FEED=null;
-async function fetchFeed(){try{const r=await fetch('data/feed.json?t='+Date.now());if(r.ok)FEED=await r.json()}catch(e){}
+async function fetchFeed(opts){const silent=!!(opts&&opts.silent);
+  try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch('data/feed.json?t='+Date.now(),{signal:ctl.signal,cache:'no-store'});clearTimeout(tm);
+    if(r.ok){const j=await r.json();if(j&&typeof j==='object')FEED=j}
+  }catch(e){}
   if(!FEED)try{FEED=JSON.parse(localStorage.getItem('cysl_feed_cache'))}catch(e){}
-  if(FEED)localStorage.setItem('cysl_feed_cache',JSON.stringify(FEED));
+  if(FEED)try{localStorage.setItem('cysl_feed_cache',JSON.stringify(FEED))}catch(e){}
   const h=$('#official-hint');if(h&&FEED)h.textContent=FEED.notices&&FEED.notices.length?FEED.notices[0].title:'已同步官方内容';
   // feed 到达后安全重渲染当前页（弹窗/输入中不打断用户操作）
-  if(FEED&&auth()&&!document.querySelector('#modal-root.on')
+  if(!silent&&FEED&&auth()&&!document.querySelector('#modal-root.on')
     &&!(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)))nav()}
 function pgOfficial(){const pg=$('#pg');
   pg.innerHTML=`<div class="page-h"><h2>官方公告</h2><span class="hint">由支委通过网站数据统一发布 · App 自动/手动同步 · 版本 v${FEED?FEED.version:'—'}</span>
-  <button class="btn ghost sm" style="margin-left:auto" onclick="fetchFeed().then(()=>pgOfficial())">↻ 检查更新</button></div>
+  <button class="btn ghost sm" style="margin-left:auto" onclick="fetchFeed({silent:true}).then(()=>pgOfficial())">↻ 检查更新</button></div>
   ${FEED?`
   ${(FEED.notices||[]).map(n=>`<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;align-items:center">
     <span class="chip ${n.pin?'red':''}">${n.pin?'📌 置顶':'📣'}</span><b>${esc(n.title)}</b>
