@@ -26,6 +26,9 @@ export default {
       const body = await request.text();
       if (body.length > 1_000_000)
         return new Response('too large', { status: 413, headers: cors });
+      try { JSON.parse(body); } catch (e) {
+        return new Response('invalid json', { status: 400, headers: cors });
+      }
       // 备份旧版本到 history
       await env.DB.prepare(
         'CREATE TABLE IF NOT EXISTS state_history (ts TEXT, doc TEXT)').run();

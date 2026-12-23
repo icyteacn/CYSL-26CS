@@ -10,8 +10,8 @@ Page({
   },
   async refresh() {
     this.setData({ refreshText: '同步中…' });
-    const { state } = await fetchAll(true);
-    this.setData({ refreshText: state ? `已更新 ${cacheTime()}` : '同步失败' });
+    const res = await fetchAll(true);
+    this.setData({ refreshText: res.live ? `已更新 ${cacheTime()}` : '同步失败' });
   },
   copySite() { wx.setClipboardData({ data: SITE_URL }); },
 });

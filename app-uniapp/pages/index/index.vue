@@ -18,7 +18,7 @@
       <view v-for="(it, i) in upcoming" :key="i" class="item">
         <view class="i-body">
           <text class="i-title">{{ it.title || it.name }}</text>
-          <text class="i-date">{{ dateText(it.date || it.at) }}<text v-if="it.location"> · {{ it.location }}</text></text>
+          <text class="i-date">{{ dateText(it.date || it.at) }}<text v-if="it.location || it.loc"> · {{ it.location || it.loc }}</text></text>
         </view>
       </view>
     </view>
@@ -30,7 +30,7 @@
           <text class="i-title">{{ p.name || p.title }}</text>
           <text class="i-text" v-if="p.outcome || p.plan">{{ p.outcome || p.plan }}</text>
           <view class="pbar" v-if="p.progress >= 0"><view class="pfill" :style="{ width: p.progress + '%' }"></view></view>
-          <text class="i-date">{{ p.status || '' }}<text v-if="p.progress >= 0"> · {{ p.progress }}%</text></text>
+          <text class="i-date">{{ statusText(p) }}<text v-if="p.progress >= 0"> · {{ p.progress }}%</text></text>
         </view>
       </view>
     </view>
@@ -58,6 +58,8 @@ import { onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 import { fetchAll, feedItems, recordsList, membersList, honorsList, projectsList, scheduleList, volEntries, dateText } from '../../utils/api.js';
 
 const loading = ref(true);
+const PSTATUS = ['申报中', '进行中', '已结项', '获评优秀'];
+const statusText = p => (typeof p.status === 'number' ? (PSTATUS[p.status] || '进行中') : (p.status || '进行中'));
 const items = computed(() => feedItems().slice(0, 20));
 const upcoming = computed(() => scheduleList().slice(0, 5));
 const projects = computed(() => projectsList().slice(0, 5));

@@ -10,7 +10,7 @@
       <view v-for="(r, i) in list" :key="i" class="rec">
         <view class="r-head">
           <text class="r-title">{{ r.title }}</text>
-          <text class="tag r-tag">{{ r.type || r.label || '活动' }}</text>
+          <text class="tag r-tag">{{ r.type || r.category || r.label || '活动' }}</text>
         </view>
         <text class="r-meta">{{ dateText(r.date) }}<text v-if="r.location"> · {{ r.location }}</text><text v-if="r.attendees"> · {{ r.attendees }}人</text></text>
         <text class="r-sum" :class="{ open: openMap[i] }" v-if="r.summary" @click="toggle(i)">{{ r.summary }}</text>
@@ -34,12 +34,12 @@ import { fetchAll, recordsList, dateText } from '../../utils/api.js';
 const type = ref('全部');
 const openMap = ref({});
 const toggle = (i) => { openMap.value[i] = !openMap.value[i]; };
-const types = ['全部', '支部团员大会', '支部委员会', '团小组会', '团课', '主题团日', '志愿活动', '立项活动', '其他'];
+const types = ['全部', '支部团员大会', '支部委员会', '团小组会', '团员教育评议', '年度团籍注册', '团课', '主题团日', '谈心谈话', '推优入党', '志愿活动', '立项活动', '其他'];
 const list = computed(() => {
   const rs = recordsList();
   if (type.value === '全部') return rs;
   return rs.filter(r =>
-    (r.type || r.label || '').includes(type.value)
+    String(r.type || r.category || r.label || '').includes(type.value)
     || (r.extraCats || []).some(c => String(c).includes(type.value))
     || (r.types || []).some(c => String(c).includes(type.value)));
 });

@@ -14,7 +14,7 @@ Page({
       loading: false,
       list: projectsList().map(p => ({
         ...p,
-        statusText: typeof p.status === 'number' ? ['筹备中', '进行中', '已结项'][p.status] || '进行中' : (p.status || '进行中'),
+        statusText: typeof p.status === 'number' ? ['申报中', '进行中', '已结项', '获评优秀'][p.status] || '进行中' : (p.status || '进行中'),
         startS: dateText(p.startMillis || p.startDate || p.start),
         endS: dateText(p.endMillis || p.endDate || p.end),
       })),

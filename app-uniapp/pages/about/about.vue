@@ -37,13 +37,13 @@
 
 <script setup>
 import { ref } from 'vue';
-import { fetchAll, cacheTime, SITE_URL } from '../../utils/api.js';
+import { fetchAll, cacheTime, SITE_URL, source } from '../../utils/api.js';
 
 const refreshText = ref(cacheTime() ? `上次 ${cacheTime()}` : '点击同步');
 async function refresh() {
   refreshText.value = '同步中…';
-  const s = await fetchAll(true);
-  refreshText.value = s ? `已更新 ${cacheTime()}` : '同步失败';
+  await fetchAll(true);
+  refreshText.value = source.value === 'live' ? `已更新 ${cacheTime()}` : '同步失败';
 }
 function copySite() {
   uni.setClipboardData({ data: SITE_URL, success: () => uni.showToast({ title: '链接已复制' }) });

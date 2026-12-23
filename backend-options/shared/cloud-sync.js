@@ -112,13 +112,17 @@ const Cloud = (() => {
   function b64(s){ return btoa(unescape(encodeURIComponent(s))); }
   /* doc 字段可能是对象（jsonb/JSON 类型）也可能是字符串（String 类型）——统一解出对象 */
   function asDoc(x){ return typeof x === 'string' ? JSON.parse(x) : x; }
+  function getDB(){
+    if (typeof DB !== 'undefined') return DB;
+    return window.DB;
+  }
   async function req(w){
     const opt = { method: w.method||'GET', headers: Object.assign({}, w.headers) };
     if (w.body) opt.body = typeof w.body === 'function'
-      ? JSON.stringify(w.body(window.DB)) : JSON.stringify(w.body);
+      ? JSON.stringify(w.body(getDB())) : JSON.stringify(w.body);
     if (opt.body && !opt.headers['Content-Type']) opt.headers['Content-Type']='application/json';
     const r = await fetch(w.url, opt);
-    if (!r.ok) throw new Error(w.method||'GET'+' '+w.url+' → HTTP '+r.status);
+    if (!r.ok) throw new Error((w.method||'GET')+' '+w.url+' → HTTP '+r.status);
     return r.status===204 ? null : r.json();
   }
 
@@ -145,7 +149,8 @@ const Cloud = (() => {
     /** 一键：拉远端→按现有 mergeDB 思路合并→写回（粗略，正式启用请细化） */
     async sync(){
       const remote = await this.pull();
-      if (remote && window.mergeRemoteDB) window.mergeRemoteDB(remote);   // 接入点：app.js 合并函数
+      const merge = window.mergeRemoteDB || (typeof mergeRemoteDB === 'function' ? mergeRemoteDB : null);
+      if (remote && merge && typeof getDB() === 'object') merge(remote);   // 接入点：app.js 合并函数
       return this.push();
     },
   };

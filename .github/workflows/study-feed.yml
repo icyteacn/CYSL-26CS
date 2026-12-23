@@ -18,4 +18,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/feed.json
-          git diff --cached --quiet || git commit -m "chore: 同步独家特稿至 feed.json" && git push
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -m "chore: 同步独家特稿至 feed.json"
+          git pull --rebase origin main
+          git push

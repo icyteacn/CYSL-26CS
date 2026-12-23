@@ -1,6 +1,11 @@
 // 文件路径: /cysl-web/mp-weixin/pages/index/index.js
 const { fetchAll, feedItems, recordsList, membersList, honorsList, volEntries, scheduleList, projectsList, dateText } = require('../../utils/api.js');
 
+const PSTATUS = ['申报中', '进行中', '已结项', '获评优秀'];
+function projectStatus(p) {
+  return typeof p.status === 'number' ? (PSTATUS[p.status] || '进行中') : (p.status || '进行中');
+}
+
 Page({
   data: {
     items: [], upcoming: [], projects: [],
@@ -19,8 +24,8 @@ Page({
     this.setData({
       loading: false,
       items: feedItems().slice(0, 20).map(it => ({ ...it, dateS: dateText(it.date || it.at || it.time) })),
-      upcoming: scheduleList().slice(0, 5).map(it => ({ ...it, dateS: dateText(it.date || it.at) })),
-      projects: projectsList().slice(0, 5),
+      upcoming: scheduleList().slice(0, 5).map(it => ({ ...it, loc: it.location || it.loc || '', dateS: dateText(it.date || it.at) })),
+      projects: projectsList().slice(0, 5).map(p => ({ ...p, statusText: projectStatus(p) })),
       counts: {
         records: recordsList().length,
         members: membersList().length,

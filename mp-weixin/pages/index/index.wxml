@@ -27,7 +27,7 @@
     <view wx:for="{{upcoming}}" wx:key="index" class="item">
       <view class="i-body">
         <text class="i-title">{{item.title || item.name}}</text>
-        <text class="i-date">{{item.dateS}}<text wx:if="{{item.location}}"> · {{item.location}}</text></text>
+        <text class="i-date">{{item.dateS}}<text wx:if="{{item.loc}}"> · {{item.loc}}</text></text>
       </view>
     </view>
   </view>
@@ -39,7 +39,7 @@
         <text class="i-title">{{item.name || item.title}}</text>
         <text class="i-text" wx:if="{{item.outcome || item.plan}}">{{item.outcome || item.plan}}</text>
         <view class="pbar" wx:if="{{item.progress >= 0}}"><view class="pfill" style="width:{{item.progress}}%"></view></view>
-        <text class="i-date">{{item.status || ''}}<text wx:if="{{item.progress >= 0}}"> · {{item.progress}}%</text></text>
+        <text class="i-date">{{item.statusText || item.status || ''}}<text wx:if="{{item.progress >= 0}}"> · {{item.progress}}%</text></text>
       </view>
     </view>
   </view>

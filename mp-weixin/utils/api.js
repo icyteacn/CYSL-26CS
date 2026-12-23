@@ -28,7 +28,7 @@ async function pull(path) {
 }
 
 async function fetchAll(force = false) {
-  if (_state && !force) return { state: _state, feed: _feed };
+  if (_state && _feed && !force) return { state: _state, feed: _feed, live: true };
   if (!_state) {
     _state = wx.getStorageSync(CK) || null;
     _feed = wx.getStorageSync(CF) || null;
@@ -36,8 +36,9 @@ async function fetchAll(force = false) {
   const [s, f] = await Promise.all([pull('data/state.json'), pull('data/feed.json')]);
   if (s) { _state = s; wx.setStorageSync(CK, s); }
   if (f) { _feed = f; wx.setStorageSync(CF, f); }
-  if (s || f) wx.setStorageSync(CT, Date.now());
-  return { state: _state, feed: _feed };
+  const live = !!(s || f);
+  if (live) wx.setStorageSync(CT, Date.now());
+  return { state: _state, feed: _feed, live };
 }
 
 const norm = v => (Array.isArray(v) ? v : []);

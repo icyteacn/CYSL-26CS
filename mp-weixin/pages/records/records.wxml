@@ -9,7 +9,7 @@
     <view wx:for="{{list}}" wx:key="index" class="rec" data-r="{{item}}" bindtap="show">
       <view class="r-head">
         <text class="r-title">{{item.title}}</text>
-        <text class="tag r-tag">{{item.type || item.label || '活动'}}</text>
+        <text class="tag r-tag">{{item.type || item.category || item.label || '活动'}}</text>
       </view>
       <text class="r-meta">{{item.dateS}}<text wx:if="{{item.location}}"> · {{item.location}}</text><text wx:if="{{item.attendees}}"> · {{item.attendees}}人</text></text>
       <text class="r-sum" wx:if="{{item.summary}}">{{item.summary}}</text>

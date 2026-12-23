@@ -33,6 +33,9 @@ export default {
       const body = await request.text();
       if (body.length > 1_000_000)
         return new Response('too large', { status: 413, headers: cors });
+      try { JSON.parse(body); } catch (e) {
+        return new Response('invalid json', { status: 400, headers: cors });
+      }
       // 备份上一次（简单历史，可省）
       const prev = await env.STATE.get('doc', { type: 'text' });
       if (prev) await env.STATE.put('doc.prev', prev);
